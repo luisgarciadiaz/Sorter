@@ -91,7 +91,7 @@ def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
     return None, archivo
 
 # --- PROCESO ---
-log_print(f"🚀 Sorter v0.5 - SQL Persistence Enabled | {datetime.now().strftime('%H:%M:%S')}")
+log_print(f"🚀 Sorter v0.6 - SQL Persistence + Universal Support | {datetime.now().strftime('%H:%M:%S')}")
 conn = init_db()
 
 for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
@@ -108,7 +108,7 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                     reader = PdfReader(ruta_full, strict=False)
                     # Autor de metadatos
                     meta = reader.metadata
-                    if meta:
+                    if meta and hasattr(meta, 'get'):
                         raw = meta.get('/Author') or meta.get('author')
                         if raw and not hasattr(raw, 'is_null'):
                             val = str(raw).strip()
@@ -131,6 +131,8 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                         cat, nuevo_nombre = clasificar_con_gemma(texto, archivo, parent_folder)
                 except Exception as e:
                     log_print(f"⚠️ Error leyendo PDF {archivo}: {e}")
+                    log_print("🔄 Reintentando clasificar por nombre de archivo...")
+                    cat, nuevo_nombre = clasificar_con_gemma("PDF CORRUPTO - USAR SOLO NOMBRE", archivo, parent_folder)
 
             # --- CASO MULTIMEDIA ---
             elif ext in EXTENSIONES_MEDIA:
@@ -153,6 +155,10 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                         cat, nuevo_nombre = clasificar_con_gemma(info_media, archivo, parent_folder, es_media=True)
                 except Exception as e:
                     log_print(f"⚠️ Error metadatos media {archivo}: {e}")
+
+            # --- CASO GENÉRICO (Fallback Universal) ---
+            else:
+                cat, nuevo_nombre = clasificar_con_gemma("ARCHIVO GENÉRICO - CLASIFICAR POR NOMBRE", archivo, parent_folder)
 
             # --- MOVIMIENTO FINAL ---
             if cat in DESTINOS:

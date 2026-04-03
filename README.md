@@ -1,4 +1,4 @@
-# Sorter v0.5
+# Sorter v0.6
 Organizador automático de biblioteca personal.
 
 Este script escanea una carpeta de archivos "Unsorted" y utiliza el modelo **Gemma** (vía Ollama) para clasificar y mover los archivos a sus carpetas correspondientes según su contenido o metadatos.

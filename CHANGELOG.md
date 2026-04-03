@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6] - 2026-04-03
+### Added
+- **Clasificación Universal:** Ahora soporta cualquier tipo de archivo (EPUB, DOCX, TXT) mediante fallback por nombre.
+- **Resiliencia en PDF:** Si un PDF es ileíble, se clasifica automáticamente por nombre de archivo.
+
 ## [0.5] - 2026-04-03
 
 ### Added
