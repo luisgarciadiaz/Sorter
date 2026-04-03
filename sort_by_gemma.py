@@ -4,6 +4,7 @@ import ollama
 import re
 import argparse
 import time
+import sqlite3
 from pypdf import PdfReader
 from tinytag import TinyTag
 from datetime import datetime
@@ -17,10 +18,38 @@ DESTINOS = {
     "04": r"D:/02 Library/04 Audiobooks"
 }
 
+# --- CONFIGURACIÓN ---
 AUTORES_IGNORE = ["administrador", "administrator", "admin", "user", "unknown", "microsoft", "word", "pdfcreator"]
 EXTENSIONES_MEDIA = ('.mp3', '.m4a', '.wav', '.mp4', '.mkv', '.avi', '.mov')
 
-autores_conocidos = {}
+# --- BASE DE DATOS ---
+DB_PATH = "sorter_metadata.sqlite"
+
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS autores (
+            nombre TEXT PRIMARY KEY,
+            categoria TEXT,
+            fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    conn.commit()
+    return conn
+
+def obtener_autor_db(conn, nombre_autor):
+    cursor = conn.cursor()
+    cursor.execute("SELECT categoria FROM autores WHERE nombre = ?", (nombre_autor,))
+    res = cursor.fetchone()
+    return res[0] if res else None
+
+def guardar_autor_db(conn, nombre_autor, categoria):
+    cursor = conn.cursor()
+    cursor.execute("INSERT OR REPLACE INTO autores (nombre, categoria) VALUES (?, ?)", (nombre_autor, categoria))
+    conn.commit()
+
+autores_conocidos = {}  # Cache en memoria para la sesión actual
 parser = argparse.ArgumentParser()
 parser.add_argument('--no-hibernate', action='store_true')
 args = parser.parse_args()
@@ -62,7 +91,8 @@ def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
     return None, archivo
 
 # --- PROCESO ---
-log_print(f"🚀 Sorter v5.2 - Iniciando con Full Debug | {datetime.now().strftime('%H:%M:%S')}")
+log_print(f"🚀 Sorter v0.5 - SQL Persistence Enabled | {datetime.now().strftime('%H:%M:%S')}")
+conn = init_db()
 
 for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
     for archivo in archivos:
@@ -84,10 +114,19 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                             val = str(raw).strip()
                             if val.lower() not in AUTORES_IGNORE: autor_detectado = val
                     
-                    if autor_detectado != "Desconocido" and autor_detectado in autores_conocidos:
-                        cat = autores_conocidos[autor_detectado]
-                        log_print(f"🧠 MEMORIA: Autor '{autor_detectado}' -> Carpeta {cat}")
-                    else:
+                    if autor_detectado != "Desconocido":
+                        # 1. Mirar en memoria
+                        if autor_detectado in autores_conocidos:
+                            cat = autores_conocidos[autor_detectado]
+                            log_print(f"🧠 MEMORIA: {autor_detectado} -> {cat}")
+                        else:
+                            # 2. Mirar en SQLite
+                            cat = obtener_autor_db(conn, autor_detectado)
+                            if cat:
+                                autores_conocidos[autor_detectado] = cat
+                                log_print(f"💾 SQLITE: {autor_detectado} -> {cat}")
+                    
+                    if not cat:
                         texto = reader.pages[0].extract_text() or "PDF sin texto extraíble"
                         cat, nuevo_nombre = clasificar_con_gemma(texto, archivo, parent_folder)
                 except Exception as e:
@@ -98,15 +137,30 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                 try:
                     tag = TinyTag.get(ruta_full)
                     autor_detectado = tag.artist or "Desconocido"
-                    info_media = f"Titulo: {tag.title}, Artista: {tag.artist}, Album: {tag.album}, Carpeta: {parent_folder}"
-                    cat, nuevo_nombre = clasificar_con_gemma(info_media, archivo, parent_folder, es_media=True)
+                    
+                    if autor_detectado != "Desconocido":
+                        if autor_detectado in autores_conocidos:
+                            cat = autores_conocidos[autor_detectado]
+                            log_print(f"🧠 MEMORIA: {autor_detectado} -> {cat}")
+                        else:
+                            cat = obtener_autor_db(conn, autor_detectado)
+                            if cat:
+                                autores_conocidos[autor_detectado] = cat
+                                log_print(f"💾 SQLITE: {autor_detectado} -> {cat}")
+
+                    if not cat:
+                        info_media = f"Titulo: {tag.title}, Artista: {tag.artist}, Album: {tag.album}, Carpeta: {parent_folder}"
+                        cat, nuevo_nombre = clasificar_con_gemma(info_media, archivo, parent_folder, es_media=True)
                 except Exception as e:
                     log_print(f"⚠️ Error metadatos media {archivo}: {e}")
 
             # --- MOVIMIENTO FINAL ---
             if cat in DESTINOS:
                 if autor_detectado != "Desconocido" and autor_detectado.lower() not in AUTORES_IGNORE:
-                    autores_conocidos[autor_detectado] = cat
+                    if autor_detectado not in autores_conocidos:
+                        autores_conocidos[autor_detectado] = cat
+                        guardar_autor_db(conn, autor_detectado, cat)
+                        log_print(f"📌 GUARDADO EN DB: {autor_detectado} -> {cat}")
                 
                 nuevo_nombre = limpiar_nombre(nuevo_nombre)
                 if not nuevo_nombre.lower().endswith(ext): nuevo_nombre += ext
@@ -124,6 +178,7 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
             log_print(f"❌ Error crítico en {archivo}: {e}")
 
 log_print("✨ Tarea completada.")
+conn.close()
 
 if not args.no_hibernate:
     log_print("💤 Hibernando en 10 segundos...")
