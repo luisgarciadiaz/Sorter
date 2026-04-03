@@ -5,6 +5,8 @@ import re
 import argparse
 import time
 import sqlite3
+import zipfile
+import xml.etree.ElementTree as ET
 from pypdf import PdfReader
 from tinytag import TinyTag
 from datetime import datetime
@@ -19,7 +21,7 @@ DESTINOS = {
 }
 
 # --- CONFIGURACIÓN ---
-AUTORES_IGNORE = ["administrador", "administrator", "admin", "user", "unknown", "microsoft", "word", "pdfcreator"]
+AUTORES_IGNORE = ["administrador", "administrator", "admin", "user", "unknown", "microsoft", "word", "pdfcreator", "default", "nombre", "usuario", "nombre.usuario"]
 EXTENSIONES_MEDIA = ('.mp3', '.m4a', '.wav', '.mp4', '.mkv', '.avi', '.mov')
 
 # --- BASE DE DATOS ---
@@ -49,6 +51,31 @@ def guardar_autor_db(conn, nombre_autor, categoria):
     cursor.execute("INSERT OR REPLACE INTO autores (nombre, categoria) VALUES (?, ?)", (nombre_autor, categoria))
     conn.commit()
 
+def leer_metadatos_epub(ruta):
+    """Extrae autor y título de un EPUB sin librerías externas."""
+    try:
+        with zipfile.ZipFile(ruta) as z:
+            # 1. Buscar ruta del archivo .opf
+            container_xml = z.read("META-INF/container.xml")
+            tree = ET.fromstring(container_xml)
+            namespace = {"n": "urn:oasis:names:tc:opendocument:xmlns:container"}
+            rootfile = tree.find(".//n:rootfile", namespace)
+            opf_path = rootfile.get("full-path")
+            
+            # 2. Leer metadatos del OPF
+            opf_xml = z.read(opf_path)
+            tree_opf = ET.fromstring(opf_xml)
+            ns = {"dc": "http://purl.org/dc/elements/1.1/"}
+            
+            titulo = tree_opf.find(".//dc:title", ns)
+            autor = tree_opf.find(".//dc:creator", ns)
+            
+            res_titulo = titulo.text if titulo is not None else "Sin Titulo"
+            res_autor = autor.text if autor is not None else "Desconocido"
+            return res_autor.strip(), res_titulo.strip()
+    except Exception:
+        return "Desconocido", None
+
 autores_conocidos = {}  # Cache en memoria para la sesión actual
 parser = argparse.ArgumentParser()
 parser.add_argument('--no-hibernate', action='store_true')
@@ -75,6 +102,7 @@ def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
     
     prompt = f"""Responde SOLO en formato: CATEGORIA|NUEVO_NOMBRE
     Categorías: 01 (Técnico), 02 (Ficción), 03 (Cursos), 04 (Media/Ocio).
+    REGLA CRÍTICA: Si el archivo es Audio o Video (MULTIMEDIA), la categoría DEBE ser 04.
     TIPO: {tipo_doc} | Archivo: {archivo} | Carpeta: {carpeta}
     Contenido/Meta: {cuerpo_debug}
     Nombre: Autor-Titulo_Corto (guiones bajos)."""
@@ -91,7 +119,7 @@ def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
     return None, archivo
 
 # --- PROCESO ---
-log_print(f"🚀 Sorter v0.6 - SQL Persistence + Universal Support | {datetime.now().strftime('%H:%M:%S')}")
+log_print(f"🚀 Sorter v0.9 - Native EPUB Support | {datetime.now().strftime('%H:%M:%S')}")
 conn = init_db()
 
 for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
@@ -133,6 +161,26 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                     log_print(f"⚠️ Error leyendo PDF {archivo}: {e}")
                     log_print("🔄 Reintentando clasificar por nombre de archivo...")
                     cat, nuevo_nombre = clasificar_con_gemma("PDF CORRUPTO - USAR SOLO NOMBRE", archivo, parent_folder)
+
+            # --- CASO EPUB ---
+            elif ext == ".epub":
+                try:
+                    autor_detectado, titulo_detectado = leer_metadatos_epub(ruta_full)
+                    if autor_detectado != "Desconocido":
+                        if autor_detectado in autores_conocidos:
+                            cat = autores_conocidos[autor_detectado]
+                            log_print(f"🧠 MEMORIA: {autor_detectado} -> {cat}")
+                        else:
+                            cat = obtener_autor_db(conn, autor_detectado)
+                            if cat:
+                                autores_conocidos[autor_detectado] = cat
+                                log_print(f"💾 SQLITE: {autor_detectado} -> {cat}")
+                    
+                    if not cat:
+                        info_contexto = f"EPUB - Titulo: {titulo_detectado}, Autor: {autor_detectado}, Archivo: {archivo}"
+                        cat, nuevo_nombre = clasificar_con_gemma(info_contexto, archivo, parent_folder)
+                except Exception as e:
+                    log_print(f"⚠️ Error leyendo EPUB {archivo}: {e}")
 
             # --- CASO MULTIMEDIA ---
             elif ext in EXTENSIONES_MEDIA:

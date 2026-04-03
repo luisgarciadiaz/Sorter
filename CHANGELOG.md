@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9] - 2026-04-03
+### Added
+- **Soporte Nativo de EPUB:** Extracción automática de metadatos (Autor y Título) desde el archivo `content.opf` interno.
+- **Flujo de Persistencia EPUB:** Los autores detectados en EPUBs se guardan en la base de datos SQL para futuras clasificaciones.
+
+## [0.8] - 2026-04-03
+### Added
+- **Regla Crítica de Multimedia:** Gemma ahora tiene la instrucción estricta de clasificar Audio/Video siempre como Categoría 04.
+- **Claridad de Prompt:** Se ha mejorado la estructura del mensaje enviado a la IA.
+
+## [0.7] - 2026-04-03
+### Added
+- **Filtro de Autores Mejorado:** Se banean nombres genéricos como "default", "nombre", "usuario", "nombre.usuario".
+- **Mejoras de Unicode:** Robustez mejorada para logs con caracteres especiales.
+
 ## [0.6] - 2026-04-03
 ### Added
 - **Clasificación Universal:** Ahora soporta cualquier tipo de archivo (EPUB, DOCX, TXT) mediante fallback por nombre.
