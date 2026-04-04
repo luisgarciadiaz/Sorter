@@ -37,6 +37,19 @@ def init_db():
             fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS sesiones (
+            ruta TEXT PRIMARY KEY,
+            total_archivos INTEGER,
+            ultima_ejecucion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS intentos_fallidos (
+            ruta_archivo TEXT PRIMARY KEY,
+            fecha_intento TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
     conn.commit()
     return conn
 
@@ -49,7 +62,38 @@ def obtener_autor_db(conn, nombre_autor):
 def guardar_autor_db(conn, nombre_autor, categoria):
     cursor = conn.cursor()
     cursor.execute("INSERT OR REPLACE INTO autores (nombre, categoria) VALUES (?, ?)", (nombre_autor, categoria))
+    # No hacemos commit aquí para permitir guardado por lotes
+
+def obtener_estado_carpeta(conn, ruta):
+    """Retorna el último conteo de archivos registrado."""
+    cursor = conn.cursor()
+    cursor.execute("SELECT total_archivos FROM sesiones WHERE ruta = ?", (ruta,))
+    res = cursor.fetchone()
+    return res[0] if res else None
+
+def actualizar_estado_carpeta(conn, ruta, count):
+    """Actualiza la sesión con el conteo actual."""
+    cursor = conn.cursor()
+    cursor.execute("INSERT OR REPLACE INTO sesiones (ruta, total_archivos) VALUES (?, ?)", (ruta, count))
     conn.commit()
+
+def puedo_reintentar_archivo(conn, ruta_archivo):
+    """Verifica si el archivo puede ser procesado (o si está en cooldown)."""
+    cursor = conn.cursor()
+    cursor.execute("SELECT (julianday('now') - julianday(fecha_intento)) FROM intentos_fallidos WHERE ruta_archivo = ?", (ruta_archivo,))
+    res = cursor.fetchone()
+    if res and res[0] < 10: return False # Menos de 10 días
+    return True
+
+def registrar_intento_fallido(conn, ruta_archivo):
+    """Marca un archivo como fallido/ignorado."""
+    cursor = conn.cursor()
+    cursor.execute("INSERT OR REPLACE INTO intentos_fallidos (ruta_archivo, fecha_intento) VALUES (?, CURRENT_TIMESTAMP)", (ruta_archivo,))
+
+def limpiar_intento_fallido(conn, ruta_archivo):
+    """Elimina la marca de fallo si el archivo ya pudo clasificarse."""
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM intentos_fallidos WHERE ruta_archivo = ?", (ruta_archivo,))
 
 def leer_metadatos_epub(ruta):
     """Extrae autor y título de un EPUB sin librerías externas."""
@@ -76,6 +120,37 @@ def leer_metadatos_epub(ruta):
     except Exception:
         return "Desconocido", None
 
+def extraer_texto_docx(ruta, offset=0, length=2000):
+    """Extrae texto de un archivo .docx usando zipfile y ElementTree."""
+    try:
+        NAMESPACE = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
+        textos = []
+        with zipfile.ZipFile(ruta, 'r') as z:
+            with z.open('word/document.xml') as f:
+                root = ET.fromstring(f.read())
+                for node in root.findall('.//w:t', NAMESPACE):
+                    if node.text: textos.append(node.text)
+        
+        full_text = " ".join(textos)
+        return full_text[offset:offset+length]
+    except Exception as e:
+        return f"Error leyendo DOCX: {e}"
+
+def extraer_texto_plano(ruta, offset=0, length=2000):
+    """Lee un fragmento de un archivo de texto plano (TXT, MD, HTML)."""
+    try:
+        # Intentar UTF-8, fallback a latin-1
+        try:
+            with open(ruta, 'r', encoding='utf-8') as f:
+                f.seek(offset)
+                return f.read(length)
+        except UnicodeDecodeError:
+            with open(ruta, 'r', encoding='latin-1') as f:
+                f.seek(offset)
+                return f.read(length)
+    except Exception as e:
+        return f"Error leyendo archivo de texto: {e}"
+
 autores_conocidos = {}  # Cache en memoria para la sesión actual
 parser = argparse.ArgumentParser()
 parser.add_argument('--no-hibernate', action='store_true')
@@ -88,13 +163,13 @@ def limpiar_nombre(nombre):
     nombre = re.sub(r'[\\/*?:"<>|]', '', str(nombre))
     return nombre.replace(" ", "_")
 
-def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
-    tipo_doc = "MULTIMEDIA (Audio/Video)" if es_media else "DOCUMENTO (PDF)"
+def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False, intento=1):
+    tipo_doc = "MULTIMEDIA (Audio/Video)" if es_media else "DOCUMENTO (PDF/GENÉRICO)"
     cuerpo_debug = info_contexto[:1000].replace('\n', ' ').strip()
     
     # --- BLOQUE DE DEBUG RESTAURADO Y MEJORADO ---
     log_print("=" * 70)
-    log_print(f"🔍 DEBUG - ENVIANDO A GEMMA 4 ({tipo_doc})")
+    log_print(f"🔍 DEBUG - ENVIANDO A GEMMA 4 ({tipo_doc}) - INTENTO {intento}")
     log_print(f"   📂 CARPETA: {carpeta}")
     log_print(f"   📄 ARCHIVO: {archivo}")
     log_print(f"   📝 INFO ENVIADA: {cuerpo_debug[:500]}...")
@@ -103,33 +178,57 @@ def clasificar_con_gemma(info_contexto, archivo, carpeta, es_media=False):
     prompt = f"""Responde SOLO en formato: CATEGORIA|NUEVO_NOMBRE
     Categorías: 01 (Técnico), 02 (Ficción), 03 (Cursos), 04 (Media/Ocio).
     REGLA CRÍTICA: Si el archivo es Audio o Video (MULTIMEDIA), la categoría DEBE ser 04.
+    REGLA DE CONTEXTO: Si el fragmento es insuficiente para clasificarlo, responde SOLO: NEED_MORE
     TIPO: {tipo_doc} | Archivo: {archivo} | Carpeta: {carpeta}
-    Contenido/Meta: {cuerpo_debug}
-    Nombre: Autor-Titulo_Corto (guiones bajos)."""
+    Contenido/Meta: {info_contexto}
+    Nombre Sugerido: Autor-Titulo_Corto (guiones bajos)."""
     
     try:
         response = ollama.generate(model='gemma4:e4b', prompt=prompt, keep_alive="-1m")
         res = response['response'].strip()
         log_print(f"🤖 RESPUESTA IA: {res}")
+        if res == "NEED_MORE":
+            return "NEED_MORE", archivo
         if "|" in res:
             partes = res.split('|')
             return partes[0].strip(), partes[1].strip()
+        return None, archivo # IA no devolvió formato correcto
     except Exception as e:
         log_print(f"❌ Error en Ollama: {e}")
     return None, archivo
 
-# --- PROCESO ---
-log_print(f"🚀 Sorter v0.9 - Native EPUB Support | {datetime.now().strftime('%H:%M:%S')}")
+# --- PRE-ESCANEADO ---
+log_print("🔍 Escaneando carpeta UNSORTED...")
+total_archivos = sum([len(archivos) for _, _, archivos in os.walk(PATH_UNSORTED)])
+log_print(f"📦 Total actual de archivos: {total_archivos}")
+
 conn = init_db()
+ultimo_conteo = obtener_estado_carpeta(conn, PATH_UNSORTED)
+
+if ultimo_conteo == total_archivos:
+    log_print(f"✅ Sin cambios detectados desde la última vez ({ultimo_conteo} archivos).")
+    log_print("🛑 Finalizando proceso para ahorrar recursos.")
+    conn.close()
+    exit(0)
+
+log_print(f"🚀 Sorter v0.16 - Cooling Optimization Enabled | {datetime.now().strftime('%H:%M:%S')}")
+log_print("-" * 70)
+
+archivo_count = 0
 
 for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
     for archivo in archivos:
         ext = os.path.splitext(archivo)[1].lower()
-        ruta_full = os.path.join(raiz, archivo)
+        ruta_full = os.path.join(raiz, archivo).replace("\\", "/")
         parent_folder = os.path.basename(raiz)
         cat, nuevo_nombre, autor_detectado = None, archivo, "Desconocido"
 
         try:
+            # --- 0. CHEQUEO DE REINTENTO (10 DÍAS) ---
+            if not puedo_reintentar_archivo(conn, ruta_full):
+                archivo_count += 1
+                log_print(f"⏳ Ignorando: {archivo} (Mantenido en Unsorted por <10 días)")
+                continue
             # --- CASO PDF ---
             if ext == ".pdf":
                 try:
@@ -155,12 +254,13 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                                 log_print(f"💾 SQLITE: {autor_detectado} -> {cat}")
                     
                     if not cat:
-                        texto = reader.pages[0].extract_text() or "PDF sin texto extraíble"
-                        cat, nuevo_nombre = clasificar_con_gemma(texto, archivo, parent_folder)
+                        texto = reader.pages[0].extract_text()
+                        if texto and len(texto.strip()) > 20:
+                            cat, nuevo_nombre = clasificar_con_gemma(texto, archivo, parent_folder)
+                        else:
+                            log_print(f"⚠️ PDF sin texto suficiente: {archivo}. No se moverá.")
                 except Exception as e:
-                    log_print(f"⚠️ Error leyendo PDF {archivo}: {e}")
-                    log_print("🔄 Reintentando clasificar por nombre de archivo...")
-                    cat, nuevo_nombre = clasificar_con_gemma("PDF CORRUPTO - USAR SOLO NOMBRE", archivo, parent_folder)
+                    log_print(f"❌ Error leyendo PDF {archivo}: {e}. Se queda en Unsorted.")
 
             # --- CASO EPUB ---
             elif ext == ".epub":
@@ -177,8 +277,11 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                                 log_print(f"💾 SQLITE: {autor_detectado} -> {cat}")
                     
                     if not cat:
-                        info_contexto = f"EPUB - Titulo: {titulo_detectado}, Autor: {autor_detectado}, Archivo: {archivo}"
-                        cat, nuevo_nombre = clasificar_con_gemma(info_contexto, archivo, parent_folder)
+                        if autor_detectado != "Desconocido" or titulo_detectado != "Sin Titulo":
+                            info_contexto = f"EPUB - Titulo: {titulo_detectado}, Autor: {autor_detectado}, Archivo: {archivo}"
+                            cat, nuevo_nombre = clasificar_con_gemma(info_contexto, archivo, parent_folder)
+                        else:
+                            log_print(f"⚠️ EPUB sin metadatos: {archivo}. No se moverá.")
                 except Exception as e:
                     log_print(f"⚠️ Error leyendo EPUB {archivo}: {e}")
 
@@ -204,12 +307,45 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                 except Exception as e:
                     log_print(f"⚠️ Error metadatos media {archivo}: {e}")
 
-            # --- CASO GENÉRICO (Fallback Universal) ---
+            # --- CASO GENÉRICO (DOC, TXT, etc.) ---
             else:
-                cat, nuevo_nombre = clasificar_con_gemma("ARCHIVO GENÉRICO - CLASIFICAR POR NOMBRE", archivo, parent_folder)
+                # 1. Intentar por nombre (Autor - Titulo)
+                if " - " in archivo:
+                    posible_autor = archivo.split(" - ")[0].strip()
+                    if posible_autor.lower() not in AUTORES_IGNORE:
+                        autor_detectado = posible_autor
+                        if autor_detectado in autores_conocidos:
+                            cat = autores_conocidos[autor_detectado]
+                        else:
+                            cat = obtener_autor_db(conn, autor_detectado)
+                            if cat: autores_conocidos[autor_detectado] = cat
+                
+                # 2. Si no hay autor o no está en DB, intentar por contenido (Retries soportados)
+                if not cat:
+                    offset = 0
+                    for intento in range(1, 4):  # Máximo 3 intentos
+                        snippet = ""
+                        if ext == ".docx":
+                            snippet = extraer_texto_docx(ruta_full, offset=offset)
+                        elif ext in ('.txt', '.md', '.html', '.htm'):
+                            snippet = extraer_texto_plano(ruta_full, offset=offset)
+                        
+                        if not snippet or len(snippet.strip()) < 20:
+                            # Ya no hacemos fallback por nombre si no hay contenido
+                            log_print(f"⚠️ Falta contenido en Genérico para: {archivo}. Se queda en Unsorted.")
+                            break
+                        
+                        cat, nuevo_nombre = clasificar_con_gemma(snippet, archivo, parent_folder, intento=intento)
+                        
+                        if cat != "NEED_MORE":
+                            break
+                        
+                        log_print(f"🔄 Gemma pidió más contenido (Intento {intento} solicitado).")
+                        offset += 2000 # Avanzar al siguiente bloque
 
-            # --- MOVIMIENTO FINAL ---
+            # --- MOVIMIENTO O REGISTRO FINAL ---
             if cat in DESTINOS:
+                limpiar_intento_fallido(conn, ruta_full)
                 if autor_detectado != "Desconocido" and autor_detectado.lower() not in AUTORES_IGNORE:
                     if autor_detectado not in autores_conocidos:
                         autores_conocidos[autor_detectado] = cat
@@ -227,11 +363,22 @@ for raiz, carpetas, archivos in os.walk(PATH_UNSORTED):
                 
                 shutil.move(ruta_full, dest_final)
                 log_print(f"✅ OK: {os.path.basename(dest_final)}\n")
+            else:
+                # Si llegamos aquí y no hay categoría, marcamos para no molestar en 10 días
+                registrar_intento_fallido(conn, ruta_full)
+                
+                # --- PROGRESO ---
+                archivo_count += 1
+                if archivo_count % 15 == 0:
+                    conn.commit()
+                    log_print(f"💾 PUNTO DE CONTROL: Datos guardados (Progreso: {archivo_count} de {total_archivos})\n")
 
         except Exception as e:
+            archivo_count += 1
             log_print(f"❌ Error crítico en {archivo}: {e}")
 
 log_print("✨ Tarea completada.")
+actualizar_estado_carpeta(conn, PATH_UNSORTED, total_archivos)
 conn.close()
 
 if not args.no_hibernate:
