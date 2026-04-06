@@ -12,7 +12,7 @@ def get_calibre():
         r"C:\Program Files\Calibre2\ebook-convert.exe",
         r"C:\Program Files (x86)\Calibre2\ebook-convert.exe"
     ]
-    for path in calibre_bin_paths:
+    for path in calibre_bin_paths[:5]:
         try:
             subprocess.run([path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
             return path
@@ -35,13 +35,15 @@ def convert_lit_to_pdf(lit_path, calibre_path):
         if result.returncode == 0 and os.path.exists(pdf_path):
             print(f"✅ Successfully created: '{os.path.basename(pdf_path)}'")
             try:
-                os.remove(lit_path)
-                print(f"🗑️ Deleted original .LIT file.")
+                os.rename(lit_path, lit_path + ".to_be_deleted")
+                print(f"📁 Marked original .LIT file for deletion.")
             except Exception as e:
-                print(f"❌ Could not delete the original '{os.path.basename(lit_path)}': {e}")
+                print(f"❌ Could not mark for deletion the original '{os.path.basename(lit_path)}': {e}")
             return True
         else:
             print(f"⚠️ Conversion failed for '{os.path.basename(lit_path)}'.")
+            if result.stderr:
+                print(f"DEBUG Error Output:\n{result.stderr}")
             return False
             
     except Exception as e:
@@ -73,6 +75,6 @@ if __name__ == "__main__":
         if not lit_files:
             print(f"No .lit files found in '{TARGET_FOLDER}'.")
         else:
-            print(f"Found {len(lit_files)} LIT files to convert.")
-            for lit in lit_files:
+            print(f"🔔 Procesando {len(lit_files)} archivos...")
+            for lit in lit_files[:100]:
                 convert_lit_to_pdf(lit, calibre_executable)

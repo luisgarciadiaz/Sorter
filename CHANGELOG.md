@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27] - 2026-04-06
+### Changed
+- **Política de Seguridad de Archivos:** Se eliminó por completo la eliminación física de archivos (`os.remove`). Ahora, tras una conversión o extracción exitosa, el archivo original se renombra añadiendo el sufijo `.to_be_deleted` para permitir una revisión final por parte del usuario.
+- **Logs Informativos:** Se actualizaron todos los mensajes de consola y base de datos para reflejar el estado de "marcado para eliminación" en lugar de "eliminado".
+
 ## [0.26] - 2026-04-06
 ### Added
 - **Suite de Conversión Universal:** Introducidos múltiples scripts satélites (`Convert epubtoPdf.py`, `Convert doctoPdf.py`, etc.) que operan mediante Calibre para unificar todo el ecosistema (EPUB, LIT, MOBI, RTF, TXT, HTML, DOCX, OPF) en formato PDF.

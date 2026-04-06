@@ -11,7 +11,7 @@ def get_calibre():
         r"C:\Program Files\Calibre2\ebook-convert.exe",
         r"C:\Program Files (x86)\Calibre2\ebook-convert.exe"
     ]
-    for path in calibre_bin_paths:
+    for path in calibre_bin_paths[:5]:
         try:
             subprocess.run([path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
             return path
@@ -45,18 +45,31 @@ def convert_doc_to_pdf(doc_path, calibre_path, lo_path):
         if res.returncode == 0:
             print(f"✅ Successfully created: '{os.path.basename(out_pdf)}' (via Calibre)")
             try:
-                os.remove(doc_path); print("🗑️ Deleted original DOCX.")
+                os.rename(doc_path, doc_path + ".to_be_deleted")
+                print("📁 Marked original DOCX for deletion.")
             except Exception: pass
             return True
             
     # Method 2: LibreOffice (Headless). Works for BOTH .doc and .docx
     if lo_path:
         out_dir = os.path.dirname(os.path.abspath(out_pdf))
-        res = subprocess.run([lo_path, "--headless", "--convert-to", "pdf", "--outdir", out_dir, doc_path], capture_output=True)
-        if res.returncode == 0 and os.path.exists(out_pdf):
+        res = None
+        try:
+            res = subprocess.run([
+                lo_path, 
+                "--headless",
+                "--convert-to", "pdf",
+                "--outdir", out_dir,
+                doc_path
+            ], capture_output=True, timeout=60)
+        except Exception as e:
+            print(f"   ⚠️ LibreOffice error: {e}")
+            
+        if res and res.returncode == 0 and os.path.exists(out_pdf):
             print(f"✅ Successfully created: '{os.path.basename(out_pdf)}' (via LibreOffice)")
             try:
-                os.remove(doc_path); print(f"🗑️ Deleted original {ext.upper()}.")
+                os.rename(doc_path, doc_path + ".to_be_deleted")
+                print(f"📁 Marked original {ext.upper()} for deletion.")
             except Exception: pass
             return True
 
@@ -95,5 +108,6 @@ if __name__ == "__main__":
         if not all_docs:
             print("No documents found.")
         else:
-            for file_path in all_docs:
+            print(f"🔔 Procesando {len(all_docs)} archivos...")
+            for file_path in all_docs[:100]:
                 convert_doc_to_pdf(file_path, calibre, libre)

@@ -22,7 +22,7 @@ def convert_epub_to_pdf(epub_path, pdf_path=None):
     
     # Find the correct binary
     calibre_executable = None
-    for path in calibre_bin_paths:
+    for path in calibre_bin_paths[:5]:
         try:
             # Check if executing 'ebook-convert --version' works
             subprocess.run([path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
@@ -59,10 +59,10 @@ if __name__ == "__main__":
         target_file = sys.argv[1]
         if convert_epub_to_pdf(target_file):
             try:
-                os.remove(target_file)
-                print(f"🗑️ Deleted original: {os.path.basename(target_file)}")
+                os.rename(target_file, target_file + ".to_be_deleted")
+                print(f"📁 Marked original for deletion: {os.path.basename(target_file)}")
             except Exception as e:
-                print(f"❌ Could not delete original {target_file}: {e}")
+                print(f"❌ Could not mark for deletion original {target_file}: {e}")
     else:
         # 2. Or, if run directly without arguments, scan the Unsorted directory
         target_folder = r"D:\02 Library\Unsorted"
@@ -74,11 +74,11 @@ if __name__ == "__main__":
         if not epub_files:
             print(f"No .epub files found in '{target_folder}'.")
         else:
-            print(f"Found {len(epub_files)} EPUB files to convert.")
-            for epub in epub_files:
+            print(f"🔔 Procesando {len(epub_files)} archivos...")
+            for epub in epub_files[:100]:
                 if convert_epub_to_pdf(epub):
                     try:
-                        os.remove(epub)
-                        print(f"🗑️ Deleted original: {os.path.basename(epub)}")
+                        os.rename(epub, epub + ".to_be_deleted")
+                        print(f"📁 Marked original for deletion: {os.path.basename(epub)}")
                     except Exception as e:
-                        print(f"❌ Could not delete original {epub}: {e}")
+                        print(f"❌ Could not mark for deletion original {epub}: {e}")

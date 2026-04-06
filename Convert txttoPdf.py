@@ -12,7 +12,7 @@ def get_calibre():
         r"C:\Program Files\Calibre2\ebook-convert.exe",
         r"C:\Program Files (x86)\Calibre2\ebook-convert.exe"
     ]
-    for path in calibre_bin_paths:
+    for path in calibre_bin_paths[:5]:
         try:
             subprocess.run([path, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
             return path
@@ -35,10 +35,10 @@ def convert_txt_to_pdf(txt_path, calibre_path):
         if result.returncode == 0 and os.path.exists(pdf_path):
             print(f"✅ Successfully created: '{os.path.basename(pdf_path)}'")
             try:
-                os.remove(txt_path)
-                print("🗑️ Deleted original .TXT file.")
+                os.rename(txt_path, txt_path + ".to_be_deleted")
+                print("📁 Marked original .TXT file for deletion.")
             except Exception as e:
-                print(f"❌ Could not delete the original '{os.path.basename(txt_path)}': {e}")
+                print(f"❌ Could not mark for deletion the original '{os.path.basename(txt_path)}': {e}")
             return True
         else:
             print(f"⚠️ Conversion failed for '{os.path.basename(txt_path)}'.")
@@ -73,6 +73,6 @@ if __name__ == "__main__":
         if not txt_files:
             print(f"No .txt files found in '{TARGET_FOLDER}'.")
         else:
-            print(f"Found {len(txt_files)} TXT files to convert.")
-            for txt in txt_files:
+            print(f"🔔 Procesando {len(txt_files)} archivos...")
+            for txt in txt_files[:100]:
                 convert_txt_to_pdf(txt, calibre_executable)

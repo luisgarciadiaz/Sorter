@@ -1,0 +1,43 @@
+🚀 Sorter v0.28 - IA Only Mode | 12:43:37
+🔍 Pre-scanning folder for formats needing conversion...
+⏩ DOC/DOCX conversion disabled (debugging)
+🔄 Converting EPUBs (background)...
+🔄 Converting HTMLs (background)...
+🔄 Converting LITs (background)...
+🔄 Converting MOBIs (background)...
+🔄 Converting RTFs (background)...
+🔄 Converting OPFs (background)...
+🔄 Converting TXTs (background)...
+📊 [DEBUG] Total archivos a procesar: 77954
+🔎 [DEBUG] Examinando: 003 How to Download Supplementary Ma (73).pdf (ext=.pdf)
+🤖 [DEBUG] Enviando a IA para clasificacion
+🔄 [DEBUG] Procesando: 003 How to Download Supplementary Ma (73).pdf
+📄 [DEBUG] Abriendo PDF: 003 How to Download Supplementary Ma (73).pdf
+📄 [DEBUG] PDF pages: 1
+📄 [DEBUG] Texto extraído: 0 chars
+⚠️ [DEBUG] Texto insuficiente para: 003 How to Download Supplementary Ma (73).pdf (OCR no disponible)
+🔍 [DEBUG] ISBN encontrado: None
+📋 [DEBUG] Resultado: cat=NEED_CONTENT, nn=003 How to Download Supplementary Ma (73).pdf
+⚠️ No se pudo clasificar: 003 How to Download Supplementary Ma (73).pdf
+🔎 [DEBUG] Examinando: 008 Starting Your Reiki Practice (69).pdf (ext=.pdf)
+🤖 [DEBUG] Enviando a IA para clasificacion
+🔄 [DEBUG] Procesando: 008 Starting Your Reiki Practice (69).pdf
+📄 [DEBUG] Abriendo PDF: 008 Starting Your Reiki Practice (69).pdf
+📄 [DEBUG] PDF pages: 1
+📄 [DEBUG] Texto extraído: 0 chars
+⚠️ [DEBUG] Texto insuficiente para: 008 Starting Your Reiki Practice (69).pdf (OCR no disponible)
+🔍 [DEBUG] ISBN encontrado: None
+📋 [DEBUG] Resultado: cat=NEED_CONTENT, nn=008 Starting Your Reiki Practice (69).pdf
+⚠️ No se pudo clasificar: 008 Starting Your Reiki Practice (69).pdf
+🔎 [DEBUG] Examinando: 1_Ficción.doc (ext=.doc)
+⏩ Saltado IA (Esperando conversión): 1_Ficción.doc
+🔎 [DEBUG] Examinando: Adaptogenos_Alberto_Hulff.pdf (ext=.pdf)
+🤖 [DEBUG] Enviando a IA para clasificacion
+🔄 [DEBUG] Procesando: Adaptogenos_Alberto_Hulff.pdf
+📄 [DEBUG] Abriendo PDF: Adaptogenos_Alberto_Hulff.pdf
+📄 [DEBUG] PDF pages: 156
+📄 [DEBUG] Texto extraído: 205726 chars
+🔍 [DEBUG] ISBN encontrado: 2402016824126
+🔍 DEBUG - SUBMITTING (DOC) - INT 1
+   📄 ARCHIVO: Adaptogenos_Alberto_Hulff.pdf
+   📝 CONTEXTO CLEAN: DIRECTORIO Alex Pacheco Director Denise Sánchez Directora editorial Claudeé Galindo Directora de edición y diseño Guadalupe Ortega Coordinación administrativa Alejandra Pérez Directora comercial Katherin Pérez Gerente de proyectos Ramón López Aguado Diseño editorial Juan Carlos Santaella Corrección ...
