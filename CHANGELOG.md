@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.26] - 2026-04-06
+### Added
+- **Suite de Conversión Universal:** Introducidos múltiples scripts satélites (`Convert epubtoPdf.py`, `Convert doctoPdf.py`, etc.) que operan mediante Calibre para unificar todo el ecosistema (EPUB, LIT, MOBI, RTF, TXT, HTML, DOCX, OPF) en formato PDF.
+- **Auto-Pipeline:** El script principal fue renombrado a `sort_by_ia.py` y ahora intercepta y ejecuta dinámicamente estos convertidores durante el pre-escaneo.
+- **Bypass de Rendimiento:** Si un archivo multimedia (mp3, etc.) cumple el estándar `Autor - Titulo.ext`, se auto-deriva instantáneamente a `04 Audiobooks` saltándose la IA y la base de datos por completo.
+
+### Changed
+- **Ejecución Single-Threaded:** Se eliminó por completo el sistema de hilos (`ThreadPoolExecutor`) para prevenir conflictos de bloqueo SQLite y cuellos de botella en Ollama.
+- **Purga de Código Dúctil:** Se eliminaron cientos de líneas de extracción nativa (XML/Word/TXT genéricos) del script principal, delegando todo el peso de depuración visual a Calibre/PDF.
+
+## [0.25] - 2026-04-04
+### Changed
+- **Persistencia de Eventos en DB:** Se abandonó la idea de guardarlo en un archivo de texto y se añadió una nueva tabla `logs` directamente en `sorter_metadata.sqlite`. Ahora todo lo que el script imprime se guarda también como registros en la base de datos para fácil consulta y ordenamiento temporal.
+
+## [0.24] - 2026-04-04
+### Added
+- **Logs Persistentes:** Se introdujo un registro asíncrono temporal en `sorter.log` (posteriormente reemplazado por almacenamiento en DB).
+
+## [0.24] - 2026-04-04
+### Added
+- **Logs Persistentes:** Se introdujo la creación automática del archivo `sorter.log` dentro del directorio principal. Todas las interacciones de consola (depuración de Gemma, progreso, fallos) ahora se escriben en este archivo de texto en tiempo real de forma segura (Thread-Safe) para permitir auditorías y resolución de problemas asíncronos.
+
+## [0.23] - 2026-04-04
+### Added
+- **Soporte para Word Antiguo (.doc):** Se añadió una heurística para leer el texto plano dentro de los archivos binarios `.doc` heredados, extrayendo las secuencias de texto legibles sin requerir dependencias pesadas como antiword.
+
+## [0.22] - 2026-04-04
+### Added
+- **Filtro Anti-Basura:** Se incorporó una función agresiva de limpieza con expresiones regulares (`limpiar_markup`) que remueve etiquetas HTML, bloques CSS y código basura de formatos como HTML o XML interno.
+- **Validación Estricta de Formatos Genéricos:** Ahora el script solo intentará extraer texto de archivos soportados oficialmente (`.txt`, `.md`, `.html`, `.htm`, `.docx`, `.doc`), descartando formatos no compatibles. 
+
+## [0.20] - 2026-04-04
+### Changed
+- **Refactorización de Workers:** Se han dividido las tareas de la IA en funciones especializadas (`analizar_pdf`, `analizar_epub`, `analizar_generico`) para mejorar la estabilidad y legibilidad.
+- **Correcciones Técnicas:** Eliminación de parámetros no utilizados y reducción de complejidad cognitiva para un mejor rendimiento en sistemas multi-hilo.
+
+## [0.18] - 2026-04-04
+### Changed
+- **Frecuencia de Persistencia:** Ahora la base de datos se guarda (`commit`) cada **3 archivos** en lugar de cada 15.
+- **Logs de Progreso:** Se ha simplificado la visualización del progreso para que sea más clara y frecuente.
+
+## [0.17] - 2026-04-04
+### Fixed
+- **BUG CRÍTICO: Persistencia de Éxitos:** Se corrigió un error donde el progreso y el guardado en base de datos (`commit`) solo ocurrían en archivos fallidos. Ahora los éxitos también se guardan en lotes cada 15 archivos.
+- **Robustez de Contador:** Sincronización mejorada del contador de progreso global.
+
 ## [0.16] - 2026-04-04
 ### Added
 - **Periodo de Enfriamiento (10 días):** Nueva tabla `intentos_fallidos` para registrar archivos que no pudieron ser clasificados.
